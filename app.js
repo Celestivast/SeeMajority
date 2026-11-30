@@ -1,4 +1,5 @@
 const CONFIG=window.SUPABASE_CONFIG||{};
+window.addEventListener('error',e=>{const app=document.querySelector('#app');if(app&&app.querySelector('.eyebrow')&&app.textContent.includes('正在载入'))app.innerHTML='<div class="hero"><div class="eyebrow">LOAD ERROR</div><h1>页面载入失败。</h1><p class="lede">'+(e.message||'未知错误')+'</p></div>'});
 const demoQuestions=[{id:'demo-1',text:'周末晚上，你更想把时间交给什么？',options:['一部没人推荐过的电影','最近大家都在看的剧','一本放了很久的书','随便刷刷短视频']},{id:'demo-2',text:'如果大多数人都说一个产品好用，你会？',options:['先看看评价再决定','直接跟着买','坚持自己的判断','等一段时间再说']}];
 const supabase=CONFIG.url&&CONFIG.anonKey&&window.supabase?window.supabase.createClient(CONFIG.url,CONFIG.anonKey):null;let questions=[],answers=[],step='intro',index=0,selected=null,counts=[];
 const app=document.querySelector('#app');
