@@ -20,7 +20,9 @@ async function render(){
   const formTitle=editing?'编辑题目':'新增题目';
   const formBody=q||{text:'',question_options:[]};
   const currentOpts=[0,1,2,3].map(i=>formBody.question_options?.find(o=>o.sort_order===i)?.label||'');
-  root.innerHTML=`<div class="panel"><div class="panel-head"><div class="eyebrow">CONTROL ROOM</div><h1>题目与参与数据</h1></div><div class="admin-grid">
+  root.innerHTML=`<div class="panel"><div class="panel-head"><div class="eyebrow">CONTROL ROOM</div><h1>题目与参与数据</h1></div>
+    <div id="overall-stats" class="admin-card" style="margin-bottom:18px"><h2>总体从众比例</h2><p class="small">所有题目、所有答题记录的修改 / 保持不变统计。</p><div class="small">统计加载中…</div></div>
+    <div class="admin-grid">
     <div class="admin-card"><h2>${formTitle}${editing?' <button class="text-button" onclick="cancelEdit()">取消编辑</button>':''}</h2>
       <div class="field"><label>题目</label><textarea id="newText" placeholder="输入题目内容">${escapeHtml(formBody.text)}</textarea></div>
       ${[1,2,3,4].map(i=>`<div class="field"><label>选项 ${i}</label><input id="opt${i}" value="${escapeHtml(currentOpts[i-1])}" placeholder="选项内容"></div>`).join('')}
@@ -32,6 +34,16 @@ async function render(){
       </div>`).join('')||'<p class="small">还没有题目。</p>'}
     </div></div></div><div id="detail"></div></div>`;
   if(active)loadDetail(active);
+  loadOverallStats();
+}
+
+// 总体统计：所有题目、所有记录合并后的从众比例
+async function loadOverallStats(){
+  const box=document.querySelector('#overall-stats');
+  if(!box)return;
+  const {data,error}=await db.from('answer_comparison').select('changed').order('created_at',{ascending:false});
+  if(error){box.innerHTML='<h2>总体从众比例</h2><p class="small">统计加载失败：'+escapeHtml(error.message)+'</p>';return}
+  box.innerHTML=`<h2>总体从众比例</h2><p class="small">所有题目、所有答题记录的修改 / 保持不变统计。</p>${renderPie(data||[])}`;
 }
 
 function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
