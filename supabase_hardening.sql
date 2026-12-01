@@ -39,15 +39,23 @@ create policy "public insert answers" on public.answers
     )
   );
 
--- ---------- 3. 每个 response 最多 50 条答案 ----------
+-- ---------- 3. 单次提交的答案条数上限（按题目数量动态计算） ----------
+-- 说明：response_id 是每次提交时新生成的，所以这个限制针对的是
+--      「一次提交动作内的答案条数」，不限制用户累计答题次数、也没有时间窗口。
+-- 上限 = 当前启用题目数 × 2（留一倍余量），因此无论布置多少道题都不会误伤正常用户。
 create or replace function public.limit_answers_per_response()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  allowed int;
 begin
-  if (select count(*) from public.answers where response_id = new.response_id) >= 50 then
+  select greatest(count(*), 1) * 2 into allowed
+  from public.questions where is_active = true;
+
+  if (select count(*) from public.answers where response_id = new.response_id) >= allowed then
     raise exception 'too many answers for one response';
   end if;
   return new;

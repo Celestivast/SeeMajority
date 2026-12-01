@@ -12,8 +12,12 @@
     <section id="app" class="stage"><div class="hero"><div class="eyebrow">LOADING</div><p class="lede">正在载入…</p></div></section>
     <footer>© 2026 Celestivast沧海四象 · MIT LICENSED</footer>
   </main>
+  <!-- Turnstile 执行容器（托管模式下不可见，仅在需要质询时展示） -->
+  <div id="turnstile-widget" style="position:fixed;bottom:16px;right:16px;z-index:9999"></div>
   <script src="vendor/supabase.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>
+  <!-- Turnstile 官方要求：不能带 async/defer，否则 turnstile.ready() 会失效 -->
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
 </body>
 </html>

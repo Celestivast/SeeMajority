@@ -13,7 +13,70 @@ function pick(i){selected=i;render()}
 let busy=false;
 // 每题流程：first(作答) → summary(看统计) → second(确认) → 下一题 / 提交
 async function next(){if(busy)return;if(step==='first'){busy=true;answers[index]={first:selected,second:null};step='summary';try{await showCounts()}finally{busy=false}render();return}
-  if(step==='second'){busy=true;answers[index].second=selected;if(index<questions.length-1){index++;step='first';selected=null;busy=false;render()}else{try{await submit()}finally{busy=false}step='done';render()}}}
+  if(step==='second'){busy=true;answers[index].second=selected;if(index<questions.length-1){index++;step='first';selected=null;busy=false;render()}else{try{await submit();step='done';render()}catch(e){busy=false;renderSubmitError(e.message)}finally{busy=false}}}}
 // 看完成统计后回到同一题确认，预选刚才的答案
 function confirmChoice(){step='second';selected=answers[index].first;render()}
-async function showCounts(){/* 统计页展示的是“第二次（改后）选择”的分布，即 get_question_counts 的第二个选项，反映当前共识 */if(db){const {data}=await db.rpc('get_question_counts',{target_question_id:questions[index].id});if(data)counts=questions[index].options.map((_,i)=>data.find(x=>x.option_index===i)?.total||0)}}function beginSecond(){step='second';index=0;selected=answers[0].first;render()}async function submit(){if(db){const responseId=crypto.randomUUID();const {error}=await db.from('responses').insert({id:responseId});if(!error)await db.from('answers').insert(answers.map((a,i)=>({response_id:responseId,question_id:questions[i].id,first_option_index:a.first,second_option_index:a.second})))} }load();
+async function showCounts(){/* 统计页展示的是“第二次（改后）选择”的分布，即 get_question_counts 的第二个选项，反映当前共识 */if(db){const {data}=await db.rpc('get_question_counts',{target_question_id:questions[index].id});if(data)counts=questions[index].options.map((_,i)=>data.find(x=>x.option_index===i)?.total||0)}}
+function beginSecond(){step='second';index=0;selected=answers[0].first;render()}
+
+// ---------- 人机验证（Turnstile）与提交 ----------
+// 说明：Site Key 是公开的，可以放在前端；Secret Key 只在服务端（Edge Function）使用。
+const TURNSTILE_SITE_KEY=CONFIG.turnstileSiteKey||'';
+const SUBMIT_ENDPOINT=CONFIG.submitEndpoint||'';
+
+let turnstileWidgetId=null;
+function getTurnstileToken(){
+  return new Promise((resolve,reject)=>{
+    // 未配置则跳过验证（便于本地开发）
+    if(!TURNSTILE_SITE_KEY||!window.turnstile||!SUBMIT_ENDPOINT)return resolve(null);
+    const done=token=>{
+      // 用完即销毁，避免重复执行时报 "already rendered"
+      if(turnstileWidgetId!==null){try{window.turnstile.remove(turnstileWidgetId)}catch{}turnstileWidgetId=null}
+      resolve(token);
+    };
+    const fail=msg=>{
+      if(turnstileWidgetId!==null){try{window.turnstile.remove(turnstileWidgetId)}catch{}turnstileWidgetId=null}
+      reject(new Error(msg));
+    };
+    const timer=setTimeout(()=>fail('人机验证超时，请重试'),25000);
+    try{
+      window.turnstile.ready(()=>{
+        try{
+          turnstileWidgetId=window.turnstile.render('#turnstile-widget',{
+            sitekey:TURNSTILE_SITE_KEY,
+            callback:token=>{clearTimeout(timer);done(token)},
+            'error-callback':()=>{clearTimeout(timer);fail('人机验证失败，请刷新重试')},
+            'timeout-callback':()=>{clearTimeout(timer);fail('人机验证超时，请重试')}
+          });
+          // 渲染后立即执行
+          window.turnstile.execute(turnstileWidgetId);
+        }catch(e){clearTimeout(timer);fail(e.message||'人机验证初始化失败')}
+      });
+    }catch(e){clearTimeout(timer);reject(e)}
+  });
+}
+
+function renderSubmitError(msg){
+  app.innerHTML=`<div class="done"><span class="stamp">SUBMIT FAILED</span><h2>提交失败。</h2><p>${msg||'请稍后重试'}</p><div class="actions" style="justify-content:center"><button class="button" onclick="render()">返回重试</button></div></div>`;
+}
+
+async function submit(){
+  const payload=answers.map((a,i)=>({question_id:questions[i].id,first_option_index:a.first,second_option_index:a.second}));
+  // 走 Edge Function：服务端校验 token 后写库，Secret 不暴露给浏览器
+  if(SUBMIT_ENDPOINT){
+    if(TURNSTILE_SITE_KEY&&!window.turnstile){
+      throw new Error('人机验证组件加载失败，请检查网络后刷新页面重试');
+    }
+    const token=await getTurnstileToken();
+    const res=await fetch(SUBMIT_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','apikey':CONFIG.anonKey||'','Authorization':'Bearer '+(CONFIG.anonKey||'')},body:JSON.stringify({turnstileToken:token,answers:payload})});
+    if(!res.ok){let msg='提交失败';try{msg=(await res.json()).error||msg}catch{}throw new Error(msg)}
+    return;
+  }
+  // 回退：未配置时沿用直连写入（仅本地开发使用）
+  if(db){
+    const responseId=crypto.randomUUID();
+    const {error}=await db.from('responses').insert({id:responseId});
+    if(!error)await db.from('answers').insert(payload.map(a=>({...a,response_id:responseId})));
+  }
+}
+load();
