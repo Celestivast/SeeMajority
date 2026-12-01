@@ -165,7 +165,60 @@ curl -X POST "https://<项目>.supabase.co/auth/v1/signup" \
 
 ---
 
-## 六、项目结构
+## 六、安全模型与已知边界
+
+### anon key 公开是正常的
+
+`config.js` 里的 `anonKey` 会随页面发给所有访客，这是 Supabase 的设计。
+它不是一个「密钥」，而是标识「匿名角色」的字符串，真正的权限由数据库的 RLS 策略决定。
+**把 anon key 公开不会泄露数据，前提是 RLS 配置正确。**
+
+（真正不能泄露的是 `service_role` key，它能绕过 RLS。本项目前端从未使用它。）
+
+### 已封堵的风险
+
+匿名写入曾用 `with check (true)` 完全放行，经实测确认存在三类可利用问题，现已修复
+（见 [`supabase_hardening.sql`](supabase_hardening.sql)）：
+
+| 风险 | 表现 | 现在的防护 |
+|---|---|---|
+| 越界索引 | 插入 `first_option_index=999`，统计出现「选项 999」 | 策略校验索引必须是该题真实选项 |
+| 伪造时间 | 自定义 `created_at` 冒充历史数据 | 只允许提交当前时间 ±5 分钟 |
+| 无限刷量 | 循环插入，制造虚假多数 | 每 response 限 50 条答案；统计只计合法选项 |
+
+实测结果（加固后）：
+
+```bash
+# 越界索引 → 拒绝
+{"code":"42501","message":"new row violates row-level security policy for table \"answers\""}
+
+# 伪造时间 → 拒绝
+{"code":"42501","message":"new row violates row-level security policy for table \"responses\""}
+
+# 正常作答 → 仍然 201
+responses:201  answers:201
+```
+
+### 仍未解决（架构性限制）
+
+**匿名用户可以直接插入合法的 answers 记录。** 这是「无需登录」这一需求本身的代价：
+
+- 攻击者只要提交 `first_option_index=1, second_option_index=1` 这种完全合法的数据，
+  上述校验就会放行——他没法造假格式，但**可以刷量**
+- 匿名角色没有 DELETE 权限，所以**他自己也删不掉**，一旦被刷就只能在后台手动清理
+
+对一个公开的心理学实验来说，这属于可接受风险，但需要注意：
+
+1. **看数据时留意异常时间分布**。如果某个时间段突然涌入大量记录，很可能是刷量。
+2. **样本量不要只看总数**。若总样本 50、其中 40 条集中在同一分钟，结论不可信。
+3. **需要更强防护时**，可选的加固方向：
+   - 在 Cloudflare 侧加速率限制（同一 IP 每分钟若干次）
+   - 引入 Cloudflare Turnstile 人机验证
+   - 把写入改为经 Edge Function 中转，在服务端校验后再落库
+
+---
+
+## 七、项目结构
 
 ```
 .
@@ -176,6 +229,7 @@ curl -X POST "https://<项目>.supabase.co/auth/v1/signup" \
 ├── styles.css          两端共用样式
 ├── config.js           Supabase URL 与 anonKey
 ├── supabase.sql        建表、RLS、统计函数、对比视图
+├── supabase_hardening.sql  安全加固：收紧匿名写入权限（已应用到线上）
 ├── vendor/
 │   └── supabase.js     本地化的 supabase-js（避免 CDN 超时）
 └── docs/images/        README 配图
@@ -183,7 +237,7 @@ curl -X POST "https://<项目>.supabase.co/auth/v1/signup" \
 
 ---
 
-## 七、踩过的坑（请勿回退）
+## 八、踩过的坑（请勿回退）
 
 这些是实际修复过的问题，改动时注意别改回去：
 
@@ -198,7 +252,7 @@ curl -X POST "https://<项目>.supabase.co/auth/v1/signup" \
 
 ---
 
-## 八、常见问题
+## 九、常见问题
 
 **参与者能看到「从众」「多数意见」之类的字眼吗？**
 不能。前端文案已全部中性化，用「选择测试」「当前选择分布」等表述。
@@ -208,6 +262,12 @@ curl -X POST "https://<项目>.supabase.co/auth/v1/signup" \
 
 **多道题时，会不会只显示最后一题的统计？**
 不会。现在是每题独立循环，看的是**当前这道题**的统计。
+
+**anon key 写在前端，会不会被盗用？**
+不会泄露数据。anon key 只标识匿名角色，能做什么完全由 RLS 决定。真正危险的是 `service_role` key，本项目没有使用。
+
+**有人恶意刷数据怎么办？**
+格式校验已封堵越界值和伪造时间，但合法的批量插入仍可能发生。看数据时留意时间聚集，必要时在 Cloudflare 层加限流或人机验证。
 
 **想调整选项数量？**
 前端固定四选项。若要改动，需同时修改 `admin.js` 的表单（`[1,2,3,4]` 处）和 `questions.options` 的渲染逻辑。
