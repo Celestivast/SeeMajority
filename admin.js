@@ -21,17 +21,19 @@ async function render(){
   const formBody=q||{text:'',question_options:[]};
   const currentOpts=[0,1,2,3].map(i=>formBody.question_options?.find(o=>o.sort_order===i)?.label||'');
   root.innerHTML=`<div class="panel"><div class="panel-head"><div class="eyebrow">CONTROL ROOM</div><h1>题目与参与数据</h1></div>
-    <div id="overall-stats" class="admin-card" style="margin-bottom:18px"><h2>总体从众比例</h2><p class="small">所有题目、所有答题记录的修改 / 保持不变统计。</p><div class="small">统计加载中…</div></div>
     <div class="admin-grid">
     <div class="admin-card"><h2>${formTitle}${editing?' <button class="text-button" onclick="cancelEdit()">取消编辑</button>':''}</h2>
       <div class="field"><label>题目</label><textarea id="newText" placeholder="输入题目内容">${escapeHtml(formBody.text)}</textarea></div>
       ${[1,2,3,4].map(i=>`<div class="field"><label>选项 ${i}</label><input id="opt${i}" value="${escapeHtml(currentOpts[i-1])}" placeholder="选项内容"></div>`).join('')}
       <button class="button" onclick="saveQuestion()">${editing?'保存修改':'保存题目'}</button>
     </div>
-    <div class="admin-card"><h2>已添加题目 <span class="small">${qs.length} 题</span></h2><div class="question-list">
-      ${qs.map(item=>`<div class="q-item ${active===item.id?'active':''} ${editing===item.id?'editing':''}" onclick="selectQ('${item.id}')"><b>${item.sort_order}. ${escapeHtml(item.text)}</b><div class="small">${item.question_options?.map(x=>x.label).join(' · ')||''}</div>
-        <div class="q-actions"><button class="mini-btn" onclick="event.stopPropagation();startEdit('${item.id}')">编辑</button><button class="mini-btn danger" onclick="event.stopPropagation();deleteQ('${item.id}')">删除</button></div>
-      </div>`).join('')||'<p class="small">还没有题目。</p>'}
+    <div class="admin-right">
+      <div id="overall-stats" class="admin-card"><h2>总体从众比例</h2><p class="small">所有题目、所有答题记录的修改 / 保持不变统计。</p><div class="small">统计加载中…</div></div>
+      <div class="admin-card"><h2>已添加题目 <span class="small">${qs.length} 题</span></h2><div class="question-list">
+        ${qs.map(item=>`<div class="q-item ${active===item.id?'active':''} ${editing===item.id?'editing':''}" onclick="selectQ('${item.id}')"><b>${item.sort_order}. ${escapeHtml(item.text)}</b><div class="small">${item.question_options?.map(x=>x.label).join(' · ')||''}</div>
+          <div class="q-actions"><button class="mini-btn" onclick="event.stopPropagation();startEdit('${item.id}')">编辑</button><button class="mini-btn danger" onclick="event.stopPropagation();deleteQ('${item.id}')">删除</button></div>
+        </div>`).join('')||'<p class="small">还没有题目。</p>'}
+      </div></div>
     </div></div></div><div id="detail"></div></div>`;
   if(active)loadDetail(active);
   loadOverallStats();
