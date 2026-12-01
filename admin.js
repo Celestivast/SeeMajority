@@ -72,9 +72,50 @@ async function deleteQ(id){
 }
 
 function selectQ(id){active=id;render()}
+
+// 用纯 SVG 画饼图：红色＝修改了答案，绿色＝保持不变；无数据时画一整张灰饼
+function renderPie(data){
+  const rows=data||[];
+  const total=rows.length;
+  const changed=rows.filter(r=>r.changed).length;
+  const keep=total-changed;
+  const size=180,r=size/2,cx=r,cy=r;
+  const pct=n=>total?Math.round(n/total*100):0;
+
+  if(!total){
+    return `<div class="pie-block"><svg class="pie-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="暂无数据"><circle cx="${cx}" cy="${cy}" r="${r}" fill="#dfe3dc"/></svg>
+      <ul class="pie-legend"><li><i class="dot gray"></i>暂无答题数据</li></ul></div>`;
+  }
+
+  const slices=[{v:changed,color:'#c0392b',label:'修改了答案'},{v:keep,color:'#7fae4e',label:'保持不变'}].filter(s=>s.v>0);
+  let a0=-Math.PI/2,shapes='';
+  for(const s of slices){
+    const frac=s.v/total,a1=a0+frac*2*Math.PI;
+    if(slices.length===1){
+      shapes+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${s.color}"/>`;
+    }else{
+      const x1=cx+r*Math.cos(a0),y1=cy+r*Math.sin(a0),x2=cx+r*Math.cos(a1),y2=cy+r*Math.sin(a1);
+      shapes+=`<path d="M${cx} ${cy} L${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${frac>0.5?1:0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z" fill="${s.color}"/>`;
+      // 扇区够大时把百分比直接写在饼上
+      if(frac>=0.12){
+        const am=a0+frac*Math.PI, tx=cx+r*0.62*Math.cos(am), ty=cy+r*0.62*Math.sin(am);
+        shapes+=`<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" class="pie-pct" text-anchor="middle" dominant-baseline="central">${pct(s.v)}%</text>`;
+      }
+    }
+    a0=a1;
+  }
+
+  return `<div class="pie-block"><svg class="pie-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="修改与保持不变的比例">${shapes}</svg>
+    <ul class="pie-legend">
+      <li><i class="dot changed"></i>修改了答案 <b>${pct(changed)}%</b><span class="cnt">${changed} 人</span></li>
+      <li><i class="dot keep"></i>保持不变 <b>${pct(keep)}%</b><span class="cnt">${keep} 人</span></li>
+      <li class="pie-total">共 ${total} 位参与者</li>
+    </ul></div>`;
+}
+
 async function loadDetail(id){
   const {data}=await db.from('answer_comparison').select('*').eq('question_id',id).order('created_at',{ascending:false});
-  document.querySelector('#detail').innerHTML=`<div class="admin-card" style="margin-top:18px"><h2>选择明细</h2><p class="small">第一次与第二次选择的对照，用于判断参与者是否受到多数意见影响。</p><div class="table-wrap"><table class="data-table"><thead><tr><th>参与者</th><th>第一次</th><th>第二次</th><th>结果</th><th>时间</th></tr></thead><tbody>${(data||[]).map(r=>`<tr><td>${r.response_id.slice(0,8)}…</td><td>${r.first_option}</td><td>${r.second_option}</td><td><span class="pill ${r.changed?'changed':''}">${r.changed?'修改了答案':'保持不变'}</span></td><td>${new Date(r.created_at).toLocaleString('zh-CN')}</td></tr>`).join('')||'<tr><td colspan="5">暂无答题数据</td></tr>'}</tbody></table></div></div>`;
+  document.querySelector('#detail').innerHTML=`<div class="admin-card" style="margin-top:18px"><h2>选择明细</h2><p class="small">第一次与第二次选择的对照，用于判断参与者是否受到多数意见影响。</p>${renderPie(data)}<div class="table-wrap"><table class="data-table"><thead><tr><th>参与者</th><th>第一次</th><th>第二次</th><th>结果</th><th>时间</th></tr></thead><tbody>${(data||[]).map(r=>`<tr><td>${r.response_id.slice(0,8)}…</td><td>${r.first_option}</td><td>${r.second_option}</td><td><span class="pill ${r.changed?'changed':''}">${r.changed?'修改了答案':'保持不变'}</span></td><td>${new Date(r.created_at).toLocaleString('zh-CN')}</td></tr>`).join('')||'<tr><td colspan="5">暂无答题数据</td></tr>'}</tbody></table></div></div>`;
 }
 async function boot(){if(!db)return login();const {data:{session}}=await db.auth.getSession();session?render():login()}
 document.querySelector('#logout').onclick=async()=>{await db.auth.signOut();location.reload()};
