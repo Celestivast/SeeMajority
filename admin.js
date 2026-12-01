@@ -30,11 +30,14 @@ async function render(){
     <div class="admin-right">
       <div id="overall-stats" class="admin-card"><h2>总体从众比例</h2><p class="small">所有题目、所有答题记录的修改 / 保持不变统计。</p><div class="small">统计加载中…</div></div>
       <div class="admin-card"><h2>已添加题目 <span class="small">${qs.length} 题</span></h2><div class="question-list">
-        ${qs.map(item=>`<div class="q-item ${active===item.id?'active':''} ${editing===item.id?'editing':''}" onclick="selectQ('${item.id}')"><b>${item.sort_order}. ${escapeHtml(item.text)}</b><div class="small">${item.question_options?.map(x=>x.label).join(' · ')||''}</div>
-          <div class="q-actions"><button class="mini-btn" onclick="event.stopPropagation();startEdit('${item.id}')">编辑</button><button class="mini-btn danger" onclick="event.stopPropagation();deleteQ('${item.id}')">删除</button></div>
+        ${qs.map(item=>`<div class="q-wrap">
+          <div class="q-item ${active===item.id?'active':''} ${editing===item.id?'editing':''}" onclick="selectQ('${item.id}')"><b>${item.sort_order}. ${escapeHtml(item.text)}</b><div class="small">${item.question_options?.map(x=>x.label).join(' · ')||''}</div>
+            <div class="q-actions"><button class="mini-btn" onclick="event.stopPropagation();startEdit('${item.id}')">编辑</button><button class="mini-btn danger" onclick="event.stopPropagation();deleteQ('${item.id}')">删除</button></div>
+          </div>
+          ${active===item.id?`<div id="detail-${item.id}" class="inline-detail"><div class="small">明细加载中…</div></div>`:''}
         </div>`).join('')||'<p class="small">还没有题目。</p>'}
       </div></div>
-    </div></div></div><div id="detail"></div></div>`;
+    </div></div></div>`;
   if(active)loadDetail(active);
   loadOverallStats();
 }
@@ -85,7 +88,7 @@ async function deleteQ(id){
   render();
 }
 
-function selectQ(id){active=id;render()}
+function selectQ(id){active=(active===id?null:id);render()}
 
 // 用纯 SVG 画饼图：红色＝修改了答案，绿色＝保持不变；无数据时画一整张灰饼
 function renderPie(data){
@@ -129,7 +132,9 @@ function renderPie(data){
 
 async function loadDetail(id){
   const {data}=await db.from('answer_comparison').select('*').eq('question_id',id).order('created_at',{ascending:false});
-  document.querySelector('#detail').innerHTML=`<div class="admin-card" style="margin-top:18px"><h2>选择明细</h2><p class="small">第一次与第二次选择的对照，用于判断参与者是否受到多数意见影响。</p>${renderPie(data)}<div class="table-wrap"><table class="data-table"><thead><tr><th>参与者</th><th>第一次</th><th>第二次</th><th>结果</th><th>时间</th></tr></thead><tbody>${(data||[]).map(r=>`<tr><td>${r.response_id.slice(0,8)}…</td><td>${r.first_option}</td><td>${r.second_option}</td><td><span class="pill ${r.changed?'changed':''}">${r.changed?'修改了答案':'保持不变'}</span></td><td>${new Date(r.created_at).toLocaleString('zh-CN')}</td></tr>`).join('')||'<tr><td colspan="5">暂无答题数据</td></tr>'}</tbody></table></div></div>`;
+  const box=document.querySelector('#detail-'+id);
+  if(!box||active!==id)return;  // 已被折叠或切换题目，避免写错位置
+  box.innerHTML=`<div class="inline-detail-inner"><div class="detail-head"><b>选择明细</b><span class="small">第一次与第二次选择的对照</span></div>${renderPie(data)}<div class="table-wrap"><table class="data-table"><thead><tr><th>参与者</th><th>第一次</th><th>第二次</th><th>结果</th><th>时间</th></tr></thead><tbody>${(data||[]).map(r=>`<tr><td>${r.response_id.slice(0,8)}…</td><td>${r.first_option}</td><td>${r.second_option}</td><td><span class="pill ${r.changed?'changed':''}">${r.changed?'修改了答案':'保持不变'}</span></td><td>${new Date(r.created_at).toLocaleString('zh-CN')}</td></tr>`).join('')||'<tr><td colspan="5">暂无答题数据</td></tr>'}</tbody></table></div></div>`;
 }
 async function boot(){if(!db)return login();const {data:{session}}=await db.auth.getSession();session?render():login()}
 document.querySelector('#logout').onclick=async()=>{await db.auth.signOut();location.reload()};
