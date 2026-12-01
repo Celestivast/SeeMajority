@@ -199,22 +199,66 @@ curl -X POST "https://<项目>.supabase.co/auth/v1/signup" \
 responses:201  answers:201
 ```
 
+### 已解决：人机验证 + 服务端校验
+
+前面那三条加固只能保证「数据格式合法」，挡不住「合法地刷量」。
+现在提交已改为 **Turnstile 人机验证 + Edge Function 服务端落库**，从源头解决：
+
+```
+浏览器                          Edge Function (服务端)             数据库
+  │                                    │                            │
+  ├─ 拿到 Turnstile token ────────────►│                            │
+  │  (Site Key 公开在前端)              ├─ 用 Secret 向 Cloudflare 验证│
+  │                                    │   token 真伪                │
+  │                                    ├─ 验证通过 ─────────────────►│ 写入
+  │◄──────────── ok + responseId ──────┤                            │
+```
+
+关键点：
+
+| 项目 | 说明 |
+|---|---|
+| Site Key | `0x4AAAAAAGbCGcrzyNPl-YfQ`，公开在前端 `config.js` |
+| Secret Key | 只存在 Supabase 的 Edge Function secrets 里，**绝不在前端** |
+| 落库方式 | 函数用 service role 写入，前端不再直接写表 |
+| 端点 | `POST /functions/v1/submit-response` |
+
+这样即使有人拿到 anon key，也必须先通过人机验证才能写入，脚本刷量被挡住。
+
+**部署 Edge Function 的三步**（已在本项目完成）：
+
+```bash
+# 1. 创建函数（也可在控制台 Edge Functions → Open Editor 里写）
+# 2. 配置 Secret
+supabase secrets set TURNSTILE_SECRET=<你的 Secret Key>
+# 3. 部署
+supabase functions deploy submit-response
+```
+
+### 重要：不要给 Turnstile 脚本加 async/defer
+
+```html
+<!-- 正确 -->
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+
+<!-- 错误：会让 turnstile.ready() 直接抛异常 -->
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+```
+
+加 `async/defer` 后 Cloudflare 会报
+`Remove async/defer from the Turnstile api.js script tag before using turnstile.ready()`，
+整个验证流程失效。这是实际踩过的坑。
+
 ### 仍未解决（架构性限制）
 
-**匿名用户可以直接插入合法的 answers 记录。** 这是「无需登录」这一需求本身的代价：
+如果攻击者能稳定通过人机验证（例如人工操作、或使用能过验证的打码服务），
+仍然可以提交合法数据。但由于每份数据都要占用一次真实验证，
+刷量成本显著提高，对心理学实验而言已经足够。
 
-- 攻击者只要提交 `first_option_index=1, second_option_index=1` 这种完全合法的数据，
-  上述校验就会放行——他没法造假格式，但**可以刷量**
-- 匿名角色没有 DELETE 权限，所以**他自己也删不掉**，一旦被刷就只能在后台手动清理
+另外注意：**`challenges.cloudflare.com` 在部分受限网络下不可达**。
+实测某些网络环境会连接重置，此时 Turnstile 无法加载。
+如果预计参与者来自这类网络，需要考虑后续方案（如降级放行并标记未验证）。
 
-对一个公开的心理学实验来说，这属于可接受风险，但需要注意：
-
-1. **看数据时留意异常时间分布**。如果某个时间段突然涌入大量记录，很可能是刷量。
-2. **样本量不要只看总数**。若总样本 50、其中 40 条集中在同一分钟，结论不可信。
-3. **需要更强防护时**，可选的加固方向：
-   - 在 Cloudflare 侧加速率限制（同一 IP 每分钟若干次）
-   - 引入 Cloudflare Turnstile 人机验证
-   - 把写入改为经 Edge Function 中转，在服务端校验后再落库
 
 ---
 
@@ -230,6 +274,8 @@ responses:201  answers:201
 ├── config.js           Supabase URL 与 anonKey
 ├── supabase.sql        建表、RLS、统计函数、对比视图
 ├── supabase_hardening.sql  安全加固：收紧匿名写入权限（已应用到线上）
+├── supabase/functions/submit-response/
+│   └── index.ts        Edge Function：服务端校验 Turnstile 后落库
 ├── vendor/
 │   └── supabase.js     本地化的 supabase-js（避免 CDN 超时）
 └── docs/images/        README 配图
@@ -248,6 +294,8 @@ responses:201  answers:201
 | 提交后数据没进库 | `.insert().select()` 触发 RLS 的 SELECT 校验 | 前端生成 UUID，不带 `.select()` |
 | 统计数字是假的 | 查不到数据时用 `Math.random()` 兜底 | 已移除，无数据就是 0 |
 | 统计分布随机 | 按第一次选择统计 | 改为按第二次选择统计 |
+| Turnstile 验证永远失败 | api.js 带了 `async defer` | 去掉 async/defer |
+| 提交报 401 无授权 | Edge Function 默认要 JWT，前端未带 apikey | fetch 时带上 `apikey` 与 `Authorization` 头 |
 | 按钮左右横跳 | 统计页没有复用 `.actions` 容器 | 统一右对齐 |
 
 ---
